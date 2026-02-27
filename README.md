@@ -1,79 +1,78 @@
 # Chuks Kitchen Backend - System Documentation
 
 ## 1. System Overview
-Chuks Kitchen is a digital food ordering platform that allows customers to register, browse meals, manage a shopping cart, and place orders. The system also provides administrative capabilities for managing food items and order statuses.
+Chuks Kitchen is a digital food ordering platform built using a robust, module-based architecture. It enables seamless user onboarding, menu management, cart persistence, and order processing. The system is designed to handle high concurrency while maintaining data integrity through a document-based NoSQL database (MongoDB).
 
-The backend is built with **NestJS** (module-based architecture) and **MongoDB** (Mongoose) to ensure scalability, maintainability, and data integrity.
+**Key Features:**
+- **User Management**: Signup and simulated OTP verification.
+- **Menu Management**: CRUD operations for meals with availability toggles.
+- **Shopping Cart**: User-specific cart persistence.
+- **Ordering System**: End-to-end flow from cart to confirmed order.
+- **Feedback Loop**: Integrated rating system for food items.
 
-## 2. Backend Flow Diagrams
+---
 
-### User Registration & Verification Flow
-```mermaid
-sequenceDiagram
-    participant User
-    participant AuthController
-    participant AuthService
-    participant DB
-    
-    User->>AuthController: POST /users/signup (email, phone)
-    AuthController->>AuthService: signup(dto)
-    AuthService->>DB: Check existence & Save (isVerified: false, OTP generated)
-    DB-->>AuthService: User Saved
-    AuthService-->>AuthController: User Object + OTP (Simulated)
-    AuthController-->>User: 201 Created
-    
-    User->>AuthController: POST /users/verify (email, OTP)
-    AuthController->>AuthService: verify(dto)
-    AuthService->>DB: Update isVerified=true
-    DB-->>AuthService: Updated
-    AuthService-->>AuthController: Success Message
-    AuthController-->>User: 200 OK
-```
+## 2. Technical Stack
+- **Framework**: NestJS (TypeScript)
+- **Database**: MongoDB (Mongoose ODM)
+- **Architecture**: Module-based Microservices-ready design.
+- **Validation**: Class-validator with NestJS Pipes.
 
-### Ordering Flow
-```mermaid
-sequenceDiagram
-    participant Customer
-    participant CartController
-    participant OrderController
-    participant OrderService
-    participant DB
-    
-    Customer->>CartController: POST /cart/:userId/add (foodId, qty)
-    CartController->>DB: Update Cart
-    Customer->>OrderController: POST /orders (userId, items)
-    OrderController->>OrderService: create(dto)
-    OrderService->>DB: Validate availability & Save Order (status: pending)
-    DB-->>OrderService: Order Saved
-    OrderService-->>OrderController: Order Object
-    OrderController-->>Customer: 201 Created
-```
+---
 
-## 3. Flow Explanation
-- **User Module**: Handles registration and account verification. It uses an OTP-based verification mechanism to ensure legitimate access.
-- **Food Module**: Allows admins to manage the menu and customers to browse available items. It includes a soft-availability flag (`isAvailable`) to handle kitchen stock.
-- **Cart Module**: Enables persistent shopping carts for users, allowing them to add/update items before final commitment.
-- **Order Module**: Orchestrates the transition from cart to final order. It validates real-time availability and price calculation to prevent ordering out-of-stock items.
+## 3. Documentation & Modeling
+For more granular details, please refer to the following documents in the `/docs` directory:
+- [**Data Model (ERD)**](docs/data_model.md): Detailed entity relationships and table structures.
+- [**Flow Diagrams**](docs/flow_diagrams.md): Visual sequence diagrams for Signup, Cart, and Order flows.
 
-## 4. Edge Case Handling
-- **Duplicate User**: Handled via MongoDB unique indexes and service-level checks during signup.
-- **Unavailable Food**: The `OrderService` performs a final availability check before order creation to handle cases where a food item becomes unavailable after being added to a cart.
-- **Invalid OTP**: The verification endpoint validates the OTP against the stored value and returns a 400 error if mismatch occurs.
-- **Validation**: NestJS `ValidationPipe` ensures all incoming DTOs match expected formats.
+---
 
-## 5. Assumptions
-- **Authentication**: As per PRD, a full authentication/JWT system was not required; logic focuses on flow and schemas.
-- **OTP Delivery**: OTP is simulated and returned in the signup response for testing convenience.
-- **Scalability**: Assumes horizontal scaling of the NestJS app will be supported by a managed MongoDB instance (Atlas).
+## 4. API Reference
 
-## 6. Scalability Thoughts (100 -> 10,000+)
-- **Caching**: Implement Redis for the Food Menu to reduce DB load during high traffic.
-- **Load Balancing**: Use Nginx or cloud-native load balancers to distribute requests across multiple instances.
-- **Database Sharding**: As order data grows, sharding the Order collection by `userId` or `createdAt` would maintain performance.
-- **Event-Driven Architecture**: Use RabbitMQ or Kafka for order status updates to decouple processing from the main API.
+### User API
+- `POST /auth/signup`: Register a new user. Returns user object and simulated OTP.
+- `POST /auth/verify`: Verify account using email and OTP.
 
-## 7. Data Model (ERD)
-- **User**: { email, phone, referralCode, isVerified, otp, role }
-- **Food**: { name, description, price, isAvailable, category }
-- **Cart**: { userId, items: [{ foodId, quantity }] }
-- **Order**: { userId, items: [{ foodId, quantity, price }], totalPrice, status }
+### Food API
+- `GET /food`: Retrieve all available food items.
+- `POST /food`: Create a new food item (Admin use).
+- `PATCH /food/:id`: Update availability status (Admin use).
+
+### Cart API
+- `GET /cart/:userId`: Fetch the current items in a user's cart.
+- `POST /cart/:userId/add`: Add a meal to the cart (requires `foodId` and `quantity`).
+- `DELETE /cart/:userId`: Clear all items from the cart.
+
+### Order API
+- `POST /order`: Create an order from specific items.
+- `GET /order/:id`: Fetch specific order details and status.
+- `PATCH /order/:id/status`: Update order status (e.g., to 'preparing' or 'completed').
+
+---
+
+## 5. System Design Decisions
+
+### Edge Case Handling
+- **Race Conditions**: Order creation involves a final availability check to ensure items haven't sold out while in the cart.
+- **Validation Errors**: Global `ValidationPipe` ensures all API inputs are sanitized and typed correctly.
+- **Database Integrity**: Unique indexes on `email` and `phone` prevent duplicate registration.
+- **Error Responses**: Standardized JSON error objects for consistent client-side handling.
+
+### Assumptions
+- **Authentication**: JWT/AuthGuard was skipped as per requirements to focus on architectural flow.
+- **Persistence**: Cart data is stored in the DB (rather than local storage) to allow cross-device synchronization.
+- **OTP Logic**: In a production environment, this would integrate with Twilio (SMS) or SendGrid (Email). For this deliverable, it is simulated.
+
+### Scalability Roadmap (100 -> 10,000+ users)
+1. **Caching Layer**: Integrate Redis to cache the food menu, significantly reducing DB hits.
+2. **Database Sharding**: Partition MongoDB data across multiple clusters as the volume of orders grows.
+3. **Queueing System**: Offload order processing and notification tasks to a message broker like RabbitMQ.
+4. **Load Balancing**: Deploy multiple instances of the service behind an Nginx or AWS ALB.
+
+---
+
+## 6. Setup & Installation
+1. Clone the repository.
+2. Run `npm install`.
+3. Set up a `.env` file with your `MONGODB_URI`.
+4. Start the server: `npm run start:dev`.
